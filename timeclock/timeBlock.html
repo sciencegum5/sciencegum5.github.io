@@ -9,99 +9,166 @@
 /* === Base Styles === */
 body {
     font-family: "Segoe UI", Roboto, Arial, sans-serif;
-    margin:0; padding:30px;
-    background:linear-gradient(135deg,#f2f4f7,#e6ecf2);
-    color:#222; text-align:center;
+    margin:0; padding:10px;
+    background:#fff;
+    color:#111; text-align:center;
 }
-h1 { margin-bottom:30px; letter-spacing:0.5px; }
+h1 { margin:0 0 4px 0; letter-spacing:0.5px; font-size:1.5em; }
 
-/* Centered content boxes */
-.box {
-    background:#fff; border-radius:10px; padding:30px; margin:25px auto;
-    max-width:500px; width:90%; box-shadow:0 3px 10px rgba(0,0,0,0.08);
-    text-align:center;
+/* Header strip stacked full-width so title and clock never fight for horizontal space */
+.app-header {
+    display:flex; flex-direction:column; align-items:center;
+    gap:6px; margin-bottom:10px; border-bottom:2px solid #111;
+    /* Extra breathing room so clock/duration text never touches or crosses the rule */
+    padding-bottom:14px;
 }
+
+/* Single-column stack tuned for a narrow window (~1/4 screen).
+   Every element spans the full width of the page. */
+.app-main {
+    display:flex; flex-direction:column; gap:0;
+    max-width:none; margin:0 auto;
+}
+.control-panel {
+    background:#fff; border:1px solid #111; border-radius:8px;
+    padding:12px; text-align:center; width:100%; box-sizing:border-box;
+}
+.log-area { flex:1; min-width:0; }
 
 /* Input & buttons styling */
 input[type="text"], button, output {
-    font-size:16px; border-radius:6px; padding:12px; border:1px solid #ccc;
+    font-size:16px; border-radius:6px; padding:12px; border:1px solid #333;
     box-sizing: border-box;
 }
 input[type="text"] { width:100%; text-align:center; margin-bottom:15px; }
-button { background:#4a90e2; color:white; cursor:pointer; transition:0.2s; margin:8px 0; width:100%; }
+button { background:#4a90e2; color:white; cursor:pointer; transition:0.2s; margin:8px 0; width:100%; border:none; }
 button:hover { background:#357bd8; }
 #startBtn { background:#28a745; } #startBtn:hover { background:#218838; }
 #endBtn { background:#dc3545; } #endBtn:hover { background:#c82333; }
+button:disabled { opacity:0.5; cursor:not-allowed; }
 
-/* Keep awake box */
-.keep-awake .current-time { font-family:"Courier New", monospace; font-weight:bold; font-size:22px; color:#2b2b2b; margin-bottom:20px; }
-.keep-awake .duration { margin-bottom:20px; margin-top:20px; }
+/* Keep awake clock */
+.keep-awake { max-width:100%; text-align:center; }
+.keep-awake .current-time {
+    font-family:"Courier New", monospace; font-weight:bold;
+    /* clamp() keeps the clock legible but shrinks it in narrow windows
+       instead of overflowing onto the header rule */
+    font-size:clamp(12px, 5.5vw, 22px);
+    overflow-wrap:anywhere; color:#111;
+}
+.keep-awake .duration { margin-top:10px; font-size:1.05em; overflow-wrap:anywhere; }
 
-/* Task block list and gap elements */
+/* Task block list — simple vertical stack, full page width */
 .block-list {
-    display:flex; flex-direction:column; gap:12px; margin:25px auto;
-    max-width:500px; width:90%; padding:0;
+    padding:0; margin-top:12px;
 }
 .block, .gap {
-    width:100%; box-sizing:border-box; padding:20px; border-radius:10px;
+    margin:0 0 10px 0; width:100%; box-sizing:border-box;
+    padding:10px; border-radius:6px;
 }
-.block { background:#fff; border-left:4px solid #4a90e2; box-shadow:0 2px 6px rgba(0,0,0,0.08); text-align:left; word-break:break-word; }
-.gap { background:#f9f9f9; font-style:italic; }
+.block { background:#fff; border:2px solid #111; text-align:left; word-break:break-word; }
+.gap { border:1px dashed #555; font-style:italic; }
+
+/* Totals banner */
+#totalHours {
+    margin-top:4px; padding:8px; border:2px solid #111; background:#fff;
+    font-weight:bold; font-size:1.2em; text-align:center;
+}
 
 /* Popup Message */
-#popupMsg { display:none; background:#ffe0e0; color:#b00; padding:15px; border-radius:6px; margin:25px auto; max-width:500px; width:90%; font-weight:bold; text-align:center; }
+#popupMsg { display:none; background:#ffe0e0; color:#b00; padding:15px; border-radius:6px; margin:14px 0; font-weight:bold; text-align:center; }
 
 /* Error messages */
 #errorMessages {
     color: #b00;
     font-weight: bold;
-    margin: 15px auto;
-    max-width: 500px;
+    margin: 8px 0;
     text-align: center;
 }
 
-/* Dark Mode */
+/* Dark Mode (screen only — print always forces light, see @media print) */
 .dark-mode { background:#121212; color:#e4e4e4; }
-.dark-mode .box { background:#1e1e1e; }
-.dark-mode .block { background:#1e1e1e; border-left:4px solid #6aa9ff; }
-.dark-mode .gap { background:#2a2a2a; color:#e4e4e4; }
+.dark-mode .app-header { border-bottom-color:#e4e4e4; }
+.dark-mode .control-panel { background:#1e1e1e; border-color:#555; }
+.dark-mode h1, .dark-mode .keep-awake .current-time { color:#fff; }
+.dark-mode #totalHours { background:#1e1e1e; border-color:#888; color:#fff; }
 .dark-mode input[type="text"] { background:#1e1e1e; color:#eee; border-color:#555; }
-.dark-mode button { border-color:#444; }
+.dark-mode button { border:none; }
+.dark-mode .block { background:#1e1e1e; border:2px solid #6aa9ff; }
+.dark-mode .gap { border-color:#888; color:#ccc; }
 .dark-mode #popupMsg { background:#402020; color:#ffb0b0; }
-.dark-mode .current-time { color:#fff; }
 
 /* Responsive */
 @media (max-width:600px){
     input[type="text"], button, .block, .gap, #popupMsg { font-size:16px; }
 }
+
+/* ================= PRINT OPTIMIZATION =================
+   Goal: black text on white paper only. No grays, no fills,
+   no shadows — printers render light gray as faint speckle and
+   burn toner on solid fills. Larger type for legibility.
+   Interactive controls are hidden so the log gets the whole page. */
+@media print {
+    @page { margin: 12mm; }
+    body {
+        background:#fff !important;
+        color:#000 !important;
+        padding:0; font-size:14pt;
+    }
+    /* Hide things that are meaningless on paper — frees space */
+    .control-panel, #popupMsg, #errorMessages { display:none !important; }
+    h1 { font-size:22pt; margin-bottom:6px; }
+    .app-header { align-items:flex-start; gap:8px; padding-bottom:6px; }
+    .keep-awake .current-time { font-size:15pt; color:#000 !important; }
+    /* Larger type, no shading */
+    .block {
+        border:none; border-bottom:1px solid #000; border-radius:0;
+        padding:8pt 4pt; font-size:15pt; background:#fff !important;
+    }
+    .gap {
+        border:none; border-bottom:1px dotted #000; border-radius:0;
+        padding:6pt 4pt; font-size:13pt; background:#fff !important; color:#000 !important;
+    }
+    #totalHours {
+        border:2px solid #000; background:#fff !important;
+        font-size:17pt; padding:8pt; margin-top:10pt;
+    }
+    /* Dark mode must not leak into print */
+    .dark-mode, .dark-mode h1, .dark-mode .keep-awake .current-time { background:#fff !important; color:#000 !important; }
+}
 </style>
 </head>
 <body>
 
-<h1>Work Time Block Tracker</h1>
-<div class="box keep-awake">
-    <span class="current-time" id="currentTime2">–––</span>
-    <div class="duration">
-        Active duration: <output id="wakeDuration">00:00:00 (0.00 hrs)</output>
+<header class="app-header">
+    <h1>Work Time Block Tracker</h1>
+    <div class="keep-awake">
+        <span class="current-time" id="currentTime2">–––</span>
+        <div class="duration">
+            Active duration: <output id="wakeDuration">00:00:00 (0.00 hrs)</output>
+        </div>
     </div>
-    <button id="wakeLockBtn">Disable Keep Awake</button>
-    <span class="status" id="wakeLockStatus">Active</span>
-    <button id="darkModeToggle">Dark Mode</button>
-    <label>Font Size:
-        <input type="range" id="fontSizeSlider" min="16" max="72" value="16">
-        <span id="fontSizeVal">16</span>px
-    </label>
-</div>
+</header>
 
-<div class="box">
-    <input type="text" id="taskDesc" placeholder="Task description" required>
-    <button type="button" id="startBtn">Start Task</button>
-    <button type="button" id="endBtn" disabled>End Task</button>
-</div>
-<div id="errorMessages" role="alert" aria-live="assertive"></div>
-<div class="box">
-    <div class="block-list" id="blockList"></div>
-    <div class="box" id="totalHours">Total Hours: 0.00</div>
+<div class="app-main">
+    <aside class="control-panel no-print">
+        <input type="text" id="taskDesc" placeholder="Task description" required>
+        <button type="button" id="startBtn">Start Task</button>
+        <button type="button" id="endBtn" disabled>End Task</button>
+        <div id="errorMessages" role="alert" aria-live="assertive"></div>
+        <hr>
+        <button id="wakeLockBtn">Disable Keep Awake</button>
+        <span class="status" id="wakeLockStatus">Active</span>
+        <button id="darkModeToggle">Dark Mode</button>
+        <label>Font Size:
+            <input type="range" id="fontSizeSlider" min="16" max="72" value="16">
+            <span id="fontSizeVal">16</span>px
+        </label>
+    </aside>
+    <main class="log-area">
+        <div class="block-list" id="blockList"></div>
+        <div id="totalHours">Total Hours: 0.00</div>
+    </main>
 </div>
 
 <div id="popupMsg">Tab is not visible! Please return to keep tracking active.</div>
