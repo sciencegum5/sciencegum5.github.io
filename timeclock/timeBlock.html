@@ -47,6 +47,16 @@ button:hover { background:#357bd8; }
 #endBtn { background:#dc3545; } #endBtn:hover { background:#c82333; }
 button:disabled { opacity:0.5; cursor:not-allowed; }
 
+/* Save / pay-period controls */
+#saveControls button { margin:6px 0; }
+#printBtn    { background:#0d7d8c; } #printBtn:hover { background:#0a636f; }
+#exportBtn   { background:#0b5cad; } #exportBtn:hover { background:#094a8c; }
+#viewLogBtn  { background:#6f42c1; } #viewLogBtn:hover { background:#59339e; }
+#clearDayBtn { background:#b8860b; } #clearDayBtn:hover { background:#946c09; }
+#newPeriodBtn{ background:#343a40; } #newPeriodBtn:hover { background:#22262a; }
+#periodInfo { font-size:0.9em; margin:6px 0; }
+.section-label { font-size:0.8em; text-transform:uppercase; letter-spacing:1px; margin:6px 0 2px; }
+
 /* Keep awake clock */
 .keep-awake { max-width:100%; text-align:center; }
 .keep-awake .current-time {
@@ -68,6 +78,12 @@ button:disabled { opacity:0.5; cursor:not-allowed; }
 }
 .block { background:#fff; border:2px solid #111; text-align:left; word-break:break-word; }
 .gap { border:1px dashed #555; font-style:italic; }
+
+/* Day headers (pay period log view) */
+.day-header {
+    text-align:left; font-weight:bold; margin:16px 0 8px;
+    padding:4px 2px; border-bottom:1px solid #111;
+}
 
 /* Totals banner */
 #totalHours {
@@ -97,6 +113,7 @@ button:disabled { opacity:0.5; cursor:not-allowed; }
 .dark-mode .block { background:#1e1e1e; border:2px solid #6aa9ff; }
 .dark-mode .gap { border-color:#888; color:#ccc; }
 .dark-mode #popupMsg { background:#402020; color:#ffb0b0; }
+.dark-mode .day-header { border-bottom-color:#888; color:#fff; }
 
 /* Responsive */
 @media (max-width:600px){
@@ -129,6 +146,7 @@ button:disabled { opacity:0.5; cursor:not-allowed; }
         border:none; border-bottom:1px dotted #000; border-radius:0;
         padding:6pt 4pt; font-size:13pt; background:#fff !important; color:#000 !important;
     }
+    .day-header { border-bottom:1px solid #000; page-break-after:avoid; }
     #totalHours {
         border:2px solid #000; background:#fff !important;
         font-size:17pt; padding:8pt; margin-top:10pt;
@@ -152,11 +170,23 @@ button:disabled { opacity:0.5; cursor:not-allowed; }
 
 <div class="app-main">
     <aside class="control-panel no-print">
+        <div class="section-label">Task Tracking</div>
         <input type="text" id="taskDesc" placeholder="Task description" required>
         <button type="button" id="startBtn">Start Task</button>
         <button type="button" id="endBtn" disabled>End Task</button>
         <div id="errorMessages" role="alert" aria-live="assertive"></div>
+
         <hr>
+        <div class="section-label">Pay Period &amp; Saving</div>
+        <div id="periodInfo">Pay Period: —</div>
+        <button type="button" id="printBtn">🖨️ Print Summary</button>
+        <button type="button" id="exportBtn">💾 Export Pay Period File</button>
+        <button type="button" id="viewLogBtn">📋 View Pay Period Log</button>
+        <button type="button" id="clearDayBtn">🧹 Clear Screen (Save Day to Log)</button>
+        <button type="button" id="newPeriodBtn">🆕 New Pay Period</button>
+
+        <hr>
+        <div class="section-label">Settings</div>
         <button id="wakeLockBtn">Disable Keep Awake</button>
         <span class="status" id="wakeLockStatus">Active</span>
         <button id="darkModeToggle">Dark Mode</button>
@@ -198,72 +228,307 @@ fontSizeSlider.addEventListener('input',e=>setFontSize(e.target.value));
 const savedSize = localStorage.getItem('clockFontSize');
 if(savedSize){ fontSizeSlider.value=savedSize; setFontSize(savedSize); }
 
-// === Time Blocks ===
+// === Time Block Core ===
 const startBtn = document.getElementById('startBtn');
 const endBtn = document.getElementById('endBtn');
 const blockList = document.getElementById('blockList');
 const totalDiv = document.getElementById('totalHours');
 const errorDiv = document.getElementById('errorMessages');
-let currentTask=null, lastTaskEnd=null;
+const taskInput = document.getElementById('taskDesc');
+let currentTask = null;   // { desc, start: Date }
+let lastTaskEnd = null;   // Date of previous task's end (for gap detection)
 
 function formatTime(dt){ return dt.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'}); }
 function formatDate(dt){ return dt.toLocaleDateString(); }
 function getDecimalHours(ms){ return (ms/(1000*60*60)).toFixed(2); }
+function todayKey(){ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
 
-function updateTotal(){
-    let sum=0; blockList.querySelectorAll('.block').forEach(b=>{ let m=b.innerText.match(/\(([\d.]+) hours\)/); if(m) sum+=parseFloat(m[1]); });
-    totalDiv.textContent=`Total Hours: ${sum.toFixed(2)}`;
+// =====================================================================================
+// PAY PERIOD DATA LAYER
+// Two layers, both persisted to localStorage so nothing is lost on refresh/restart:
+//   periodLog  — accumulated days for the current pay period (the "saved" history)
+//   todayEntries — what's currently on screen for today
+// Entry shape: { dayKey:'YYYY-MM-DD', dayLabel:'12/16/2026', kind:'block'|'gap',
+//                start:'10:35:21 AM', end:'11:35:21 AM', hours:1.00, desc:'...' }
+// =====================================================================================
+const LS_KEY = {
+    name: 'tb_periodName', log: 'tb_periodLog', today: 'tb_today',
+    todayDate: 'tb_todayDate', task: 'tb_currentTask', auto: 'tb_lastAutoSave'
+};
+function loadJSON(key, fallback){ try{ const v=localStorage.getItem(key); return v ? JSON.parse(v) : fallback; }catch(e){ return fallback; } }
+
+let periodName   = localStorage.getItem(LS_KEY.name) || ('PP-' + todayKey());
+let periodLog    = loadJSON(LS_KEY.log, []);
+let todayEntries = loadJSON(LS_KEY.today, []);
+let todayDate    = localStorage.getItem(LS_KEY.todayDate);
+let viewMode     = 'today'; // 'today' | 'log'
+
+function persist(){
+    localStorage.setItem(LS_KEY.name, periodName);
+    localStorage.setItem(LS_KEY.log, JSON.stringify(periodLog));
+    localStorage.setItem(LS_KEY.today, JSON.stringify(todayEntries));
+    localStorage.setItem(LS_KEY.todayDate, todayDate || todayKey());
 }
 
-// === Start Task with validation ===
+// Overnight rollover: if today's bucket belongs to an earlier date (user came back
+// the next day without clearing), fold it into the period log so nothing is lost.
+function rolloverIfNeeded(){
+    const tk = todayKey();
+    if (todayDate && todayDate !== tk && todayEntries.length > 0) {
+        periodLog = periodLog.concat(todayEntries);
+        console.log(`Rollover: moved ${todayEntries.length} entries from ${todayDate} into the pay period log.`);
+    }
+    todayEntries = [];
+    todayDate = tk;
+    persist();
+}
+
+// === Entry creation ===
+function makeGapEntry(fromDt, toDt){
+    const gapMs = toDt - fromDt;
+    if (gapMs <= 0) return null;
+    return { dayKey: todayKey(), dayLabel: formatDate(toDt), kind:'gap',
+             start: formatTime(fromDt), end: formatTime(toDt),
+             hours: parseFloat(getDecimalHours(gapMs)), desc: '' };
+}
+function makeBlockEntry(desc, startDt, endDt){
+    return { dayKey: todayKey(), dayLabel: formatDate(startDt), kind:'block',
+             start: formatTime(startDt), end: formatTime(endDt),
+             hours: parseFloat(getDecimalHours(endDt - startDt)), desc: desc };
+}
+
+// === Rendering ===
+function entryToDiv(e){
+    if (e.kind === 'block') {
+        const div = document.createElement('div');
+        div.className = 'block';
+        div.innerHTML = `<strong>${e.dayLabel} ${e.start} - ${e.end}</strong> (${e.hours.toFixed(2)} hours): ${e.desc}`;
+        return div;
+    }
+    const div = document.createElement('div');
+    div.className = 'gap';
+    div.textContent = `Gap: ${e.hours.toFixed(2)} hours (${e.start} - ${e.end})`;
+    return div;
+}
+function sumHours(entries){
+    return entries.reduce((sum, e) => sum + (e.kind === 'block' ? e.hours : 0), 0);
+}
+function sumGapHours(entries){
+    return entries.reduce((sum, e) => sum + (e.kind === 'gap' ? e.hours : 0), 0);
+}
+
+function renderToday(){
+    blockList.innerHTML = '';
+    todayEntries.forEach(e => blockList.appendChild(entryToDiv(e)));
+    totalDiv.textContent = `Total Hours: ${sumHours(todayEntries).toFixed(2)} (work) • ${sumGapHours(todayEntries).toFixed(2)} (gaps)`;
+}
+
+function renderPeriodLog(){
+    blockList.innerHTML = '';
+    // Group all entries (log + today's unsaved) by day, preserving chronological order
+    const groups = new Map();
+    const addGroup = e => {
+        if (!groups.has(e.dayKey)) groups.set(e.dayKey, []);
+        groups.get(e.dayKey).push(e);
+    };
+    periodLog.forEach(addGroup);
+    todayEntries.forEach(addGroup);
+
+    const tk = todayKey();
+    let grandWork = 0, grandGap = 0;
+
+    groups.forEach((entries, dayKey) => {
+        const header = document.createElement('div');
+        header.className = 'day-header';
+        const w = sumHours(entries), g = sumGapHours(entries);
+        grandWork += w; grandGap += g;
+        const todayTag = (dayKey === tk) ? ' — TODAY (not yet saved)' : '';
+        header.textContent = `${entries[0].dayLabel}${todayTag}  •  ${w.toFixed(2)} h work, ${g.toFixed(2)} h gaps  •  ${(w+g).toFixed(2)} h total`;
+        blockList.appendChild(header);
+        entries.forEach(e => blockList.appendChild(entryToDiv(e)));
+    });
+
+    totalDiv.textContent = `Pay Period Total: ${(grandWork+grandGap).toFixed(2)} h  (${grandWork.toFixed(2)} work + ${grandGap.toFixed(2)} gaps)`;
+}
+
+function setView(mode){
+    viewMode = mode;
+    if (mode === 'log') renderPeriodLog(); else renderToday();
+    viewLogBtn.textContent = (mode === 'log') ? '↩️ Back to Today' : '📋 View Pay Period Log';
+    // While viewing the log, task entry is paused (start auto-returns to today view)
+    taskInput.disabled = (mode === 'log');
+    startBtn.disabled  = (mode === 'log') || !!currentTask;
+    endBtn.disabled    = !currentTask;
+}
+
+function updatePeriodInfo(){
+    const days = new Set(periodLog.map(e => e.dayKey)).size;
+    document.getElementById('periodInfo').textContent =
+        `Pay Period: ${periodName} • ${days} day${days===1?'':'s'} saved • ${periodLog.length} entr${periodLog.length===1?'y':'ies'} in log`;
+}
+
+// =====================================================================================
+// START / END TASK (now writing structured entries)
+// =====================================================================================
 startBtn.addEventListener('click', () => {
-    const taskInput = document.getElementById('taskDesc');
     const task = taskInput.value.trim();
-
-    // Clear previous error
-    errorDiv.style.display = 'none';
-    errorDiv.textContent = '';
-
+    errorDiv.style.display = 'none'; errorDiv.textContent = '';
     if (!task) {
         errorDiv.style.display = 'block';
         errorDiv.textContent = '⚠️ Please enter a task description before starting.';
         taskInput.focus();
         return;
     }
-
     if (currentTask) return;
+
+    if (viewMode === 'log') setView('today'); // starting a task returns to today view
 
     const now = new Date();
     if (lastTaskEnd) {
-        const gapMs = now - lastTaskEnd;
-        if (gapMs > 0) {
-            const gapDiv = document.createElement('div');
-            gapDiv.className = 'gap';
-            gapDiv.textContent = `Gap: ${getDecimalHours(gapMs)} hours (${formatTime(lastTaskEnd)} - ${formatTime(now)})`;
-            blockList.appendChild(gapDiv);
-        }
+        const gap = makeGapEntry(lastTaskEnd, now);
+        if (gap) { todayEntries.push(gap); }
     }
-
     currentTask = { desc: task, start: now };
-    startBtn.disabled = true;
-    endBtn.disabled = false;
-    taskInput.disabled = true;
+    localStorage.setItem(LS_KEY.task, JSON.stringify({ desc: task, startISO: now.toISOString() }));
+    startBtn.disabled = true; endBtn.disabled = false; taskInput.disabled = true;
+    persist(); renderToday();
 });
 
-// === End Task ===
 endBtn.addEventListener('click', () => {
     if (!currentTask) return;
-    const end = new Date(), start = currentTask.start, durationMs = end - start;
-    const blockDiv = document.createElement('div'); blockDiv.className = 'block';
-    blockDiv.innerHTML = `<strong>${formatDate(start)} ${formatTime(start)} - ${formatTime(end)}</strong> (${getDecimalHours(durationMs)} hours): ${currentTask.desc}`;
-    blockList.appendChild(blockDiv);
+    const end = new Date();
+    todayEntries.push(makeBlockEntry(currentTask.desc, currentTask.start, end));
     lastTaskEnd = end; currentTask = null;
-    document.getElementById('taskDesc').value=''; document.getElementById('taskDesc').disabled=false;
-    startBtn.disabled=false; endBtn.disabled=true;
-    updateTotal();
+    localStorage.removeItem(LS_KEY.task);
+    taskInput.value = ''; taskInput.disabled = (viewMode === 'log');
+    startBtn.disabled = (viewMode === 'log'); endBtn.disabled = true;
+    persist();
+    if (viewMode === 'log') renderPeriodLog(); else renderToday();
 });
 
-// === Wake Lock + Popup + Notifications ===
+// =====================================================================================
+// EXPORT — builds the pay period summary text and downloads it as a .txt file
+// =====================================================================================
+function buildSummaryText(){
+    const groups = new Map();
+    const addGroup = e => { if (!groups.has(e.dayKey)) groups.set(e.dayKey, []); groups.get(e.dayKey).push(e); };
+    periodLog.forEach(addGroup); todayEntries.forEach(addGroup);
+
+    let out = '';
+    out += '==================================================\n';
+    out += 'WORK TIME BLOCK TRACKER - PAY PERIOD SUMMARY\n';
+    out += `Pay Period: ${periodName}\n`;
+    out += `Exported: ${new Date().toLocaleString()}\n`;
+    out += '==================================================\n\n';
+
+    let grandWork = 0, grandGap = 0;
+    groups.forEach(entries => {
+        const w = sumHours(entries), g = sumGapHours(entries);
+        grandWork += w; grandGap += g;
+        out += `--- ${entries[0].dayLabel} ---  (${w.toFixed(2)} h work, ${g.toFixed(2)} h gaps, ${(w+g).toFixed(2)} h total)\n`;
+        entries.forEach(e => {
+            if (e.kind === 'block') out += `  ${e.start} - ${e.end}  [${e.hours.toFixed(2)} h]  ${e.desc}\n`;
+            else out += `  Gap: ${e.hours.toFixed(2)} h  ${e.start} - ${e.end}\n`;
+        });
+        out += '\n';
+    });
+
+    out += '==================================================\n';
+    out += `GRAND TOTAL: ${(grandWork+grandGap).toFixed(2)} hours\n`;
+    out += `  Work blocks: ${grandWork.toFixed(2)} h\n  Gaps: ${grandGap.toFixed(2)} h\n`;
+    out += '==================================================\n';
+    return out;
+}
+
+function downloadSummary(filename){
+    const blob = new Blob([buildSummaryText()], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+}
+
+document.getElementById('exportBtn').addEventListener('click', () => {
+    if (!periodLog.length && !todayEntries.length) { alert('Nothing to export yet — log some time first.'); return; }
+    downloadSummary(`TimeBlock_${periodName}.txt`);
+});
+
+// =====================================================================================
+// CLEAR SCREEN — merges today's entries into the pay period log and wipes the screen
+// =====================================================================================
+document.getElementById('clearDayBtn').addEventListener('click', () => {
+    if (!todayEntries.length) { alert('Screen is already empty.'); return; }
+    let msg = `Move today's ${todayEntries.length} entries into the pay period log and clear the screen?`;
+    if (currentTask) msg += '\n\n⚠️ A task is currently RUNNING — it will be abandoned (end it first if you want it recorded).';
+    if (!confirm(msg)) return;
+    periodLog = periodLog.concat(todayEntries);
+    todayEntries = []; currentTask = null; lastTaskEnd = null;
+    localStorage.removeItem(LS_KEY.task);
+    taskInput.value = ''; taskInput.disabled = false;
+    startBtn.disabled = false; endBtn.disabled = true;
+    persist(); setView('today'); updatePeriodInfo();
+    alert('✅ Day saved to pay period log. Clean slate for the next day!');
+});
+
+// =====================================================================================
+// NEW PAY PERIOD — downloads the finished file, then starts a fresh log
+// =====================================================================================
+document.getElementById('newPeriodBtn').addEventListener('click', () => {
+    const suggested = 'PP-' + todayKey();
+    const name = prompt(`Starting a new pay period.\nThe finished file for "${periodName}" will download first.\n\nName the new period:`, suggested);
+    if (!name) return;
+    if (periodLog.length || todayEntries.length) {
+        downloadSummary(`TimeBlock_${periodName}_FINAL.txt`);
+    }
+    periodLog = []; todayEntries = []; currentTask = null; lastTaskEnd = null;
+    periodName = name.trim();
+    localStorage.removeItem(LS_KEY.task);
+    taskInput.value = ''; taskInput.disabled = false;
+    startBtn.disabled = false; endBtn.disabled = true;
+    persist(); setView('today'); updatePeriodInfo();
+});
+
+// =====================================================================================
+// PRINT SUMMARY — jump to the period log view, then print
+// (The print stylesheet hides all buttons, so you get a clean paper report.)
+// =====================================================================================
+document.getElementById('printBtn').addEventListener('click', () => {
+    if (viewMode !== 'log') setView('log');
+    setTimeout(() => window.print(), 100);
+});
+
+// =====================================================================================
+// VIEW TOGGLE
+// =====================================================================================
+const viewLogBtn = document.getElementById('viewLogBtn');
+viewLogBtn.addEventListener('click', () => setView(viewMode === 'today' ? 'log' : 'today'));
+
+// =====================================================================================
+// AUTO-SAVE at 6:10 PM — merges today into the log and exports the file, once per day
+// =====================================================================================
+const AUTOSAVE_HOUR = 18, AUTOSAVE_MIN = 10;
+function checkAutoSave(){
+    const now = new Date();
+    const due = now.getHours() > AUTOSAVE_HOUR ||
+               (now.getHours() === AUTOSAVE_HOUR && now.getMinutes() >= AUTOSAVE_MIN);
+    if (!due) return;
+    if (!todayEntries.length) return;
+    if (localStorage.getItem(LS_KEY.auto) === todayKey()) return; // already auto-saved today
+    periodLog = periodLog.concat(todayEntries);
+    todayEntries = []; lastTaskEnd = null;
+    persist();
+    localStorage.setItem(LS_KEY.auto, todayKey());
+    downloadSummary(`TimeBlock_${periodName}.txt`);
+    setView(viewMode); // refresh the current view
+    updatePeriodInfo();
+    alert('⏱️ Auto-save (6:10 PM): today\'s entries were merged into the pay period log and the summary file was exported to your downloads.');
+}
+setInterval(checkAutoSave, 60 * 1000); // lightweight check every minute
+
+// =====================================================================================
+// WAKE LOCK + POPUP + NOTIFICATIONS
+// =====================================================================================
 let wakeLock2 = null, wakeStart2 = null, wakeInterval2 = null;
 const wakeBtn = document.getElementById('wakeLockBtn');
 const wakeStatus = document.getElementById('wakeLockStatus');
@@ -281,7 +546,6 @@ async function requestWakeLock2() {
         wakeStatus.textContent = 'Active';
         wakeBtn.textContent = 'Disable Keep Awake';
         startIntervals2();
-
         wakeLock2.addEventListener('release', () => {
             wakeStatus.textContent = 'Inactive';
             wakeBtn.textContent = 'Enable Keep Awake';
@@ -293,10 +557,7 @@ async function requestWakeLock2() {
 }
 
 async function releaseWakeLock2() {
-    if (wakeLock2) {
-        await wakeLock2.release();
-        wakeLock2 = null;
-    }
+    if (wakeLock2) { await wakeLock2.release(); wakeLock2 = null; }
     stopIntervals2();
     wakeStatus.textContent = 'Inactive';
     wakeBtn.textContent = 'Enable Keep Awake';
@@ -310,19 +571,11 @@ function toggleWakeLock2() {
 
 // Timer
 function startIntervals2() {
-    updateCurrentTime2();
-    updateWakeDuration2();
-    wakeInterval2 = setInterval(() => {
-        updateCurrentTime2();
-        updateWakeDuration2();
-    }, 1000);
+    updateCurrentTime2(); updateWakeDuration2();
+    wakeInterval2 = setInterval(() => { updateCurrentTime2(); updateWakeDuration2(); }, 1000);
 }
-function stopIntervals2() {
-    clearInterval(wakeInterval2);
-    wakeInterval2 = null;
-}
+function stopIntervals2() { clearInterval(wakeInterval2); wakeInterval2 = null; }
 
-// Update current time
 function updateCurrentTime2() {
     const now = new Date();
     const monthWord = now.toLocaleString('en-US', {month: 'long'});
@@ -332,7 +585,6 @@ function updateCurrentTime2() {
     currentTime2.textContent = `${monthWord} (${monthNum}) ${day}, ${year} • ${now.toTimeString().slice(0,8)} (${now.toLocaleTimeString('en-US',{hour12:true,hour:'2-digit',minute:'2-digit',second:'2-digit'})})`;
 }
 
-// Update wake duration
 function updateWakeDuration2() {
     if (!wakeStart2) return;
     const diffMs = Date.now() - wakeStart2;
@@ -347,12 +599,8 @@ document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
         popupMsg.style.display = 'block';
         popupMsg.textContent = 'Tab is hidden! Wake lock may not work. Please keep this tab visible.';
-
         stopIntervals2();
-
-        // Alert popup
         alert('⚠️ Page is not visible (off-screen)!');
-
         if ("Notification" in window) {
             if (Notification.permission === "granted") {
                 new Notification("Wake Lock Alert", { body: "Tab hidden! Wake lock may not be active.", icon: "../media/Game.ico" });
@@ -370,8 +618,24 @@ document.addEventListener('visibilitychange', () => {
     }
 });
 
-// Initialize
-document.addEventListener('DOMContentLoaded',()=>{ toggleWakeLock2(); });
+// === Initialize ===
+document.addEventListener('DOMContentLoaded', () => {
+    rolloverIfNeeded();
+
+    // Restore a task that was running when the page last closed
+    const savedTask = loadJSON(LS_KEY.task, null);
+    if (savedTask) {
+        currentTask = { desc: savedTask.desc, start: new Date(savedTask.startISO) };
+        startBtn.disabled = true; endBtn.disabled = false; taskInput.disabled = true;
+        taskInput.value = savedTask.desc;
+    }
+
+    persist();
+    setView('today');
+    updatePeriodInfo();
+    checkAutoSave(); // catch-up: if page was closed overnight and it's already past 6:10 PM
+    toggleWakeLock2();
+});
 </script>
 </body>
 </html>
