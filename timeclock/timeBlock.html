@@ -8,7 +8,8 @@
 <style>
 /* === Base Styles === */
 body {
-    font-family: "Segoe UI", Roboto, Arial, sans-serif;
+    /* Old-school corporate office look */
+    font-family: "Times New Roman", Times, serif;
     margin:0; padding:10px;
     background:#fff;
     color:#111; text-align:center;
@@ -49,6 +50,17 @@ button:disabled { opacity:0.5; cursor:not-allowed; }
 
 /* Save / pay-period controls */
 #saveControls button { margin:6px 0; }
+
+/* Collapsible options panel (everything below Start/End Task) */
+#optionsPanel { margin-top:4px; text-align:center; }
+#optionsPanel summary {
+    list-style:none; cursor:pointer; font-size:16px; border-radius:6px;
+    padding:12px; border:1px solid #333; background:#4a90e2; color:#fff;
+    user-select:none; margin:8px 0;
+}
+#optionsPanel summary::-webkit-details-marker { display:none; }
+#optionsPanel summary::after { content:" \25BE"; }
+#optionsPanel[open] summary::after { content:" \25B4"; }
 #printBtn    { background:#0d7d8c; } #printBtn:hover { background:#0a636f; }
 #exportBtn   { background:#0b5cad; } #exportBtn:hover { background:#094a8c; }
 #viewLogBtn  { background:#6f42c1; } #viewLogBtn:hover { background:#59339e; }
@@ -60,7 +72,7 @@ button:disabled { opacity:0.5; cursor:not-allowed; }
 /* Keep awake clock */
 .keep-awake { max-width:100%; text-align:center; }
 .keep-awake .current-time {
-    font-family:"Courier New", monospace; font-weight:bold;
+    font-family:"Times New Roman", Times, serif; font-weight:bold;
     /* clamp() keeps the clock legible but shrinks it in narrow windows
        instead of overflowing onto the header rule */
     font-size:clamp(12px, 5.5vw, 22px);
@@ -176,24 +188,26 @@ button:disabled { opacity:0.5; cursor:not-allowed; }
         <button type="button" id="endBtn" disabled>End Task</button>
         <div id="errorMessages" role="alert" aria-live="assertive"></div>
 
-        <hr>
-        <div class="section-label">Pay Period &amp; Saving</div>
-        <div id="periodInfo">Pay Period: —</div>
-        <button type="button" id="printBtn">🖨️ Print Summary</button>
-        <button type="button" id="exportBtn">💾 Export Pay Period File</button>
-        <button type="button" id="viewLogBtn">📋 View Pay Period Log</button>
-        <button type="button" id="clearDayBtn">🧹 Clear Screen (Save Day to Log)</button>
-        <button type="button" id="newPeriodBtn">🆕 New Pay Period</button>
+        <details id="optionsPanel">
+            <summary>Pay Period &amp; Options</summary>
+            <div class="section-label">Pay Period &amp; Saving</div>
+            <div id="periodInfo">Pay Period: —</div>
+            <button type="button" id="printBtn">🖨️ Print Summary</button>
+            <button type="button" id="exportBtn">💾 Export Pay Period File</button>
+            <button type="button" id="viewLogBtn">📋 View Pay Period Log</button>
+            <button type="button" id="clearDayBtn">🧹 Clear Screen (Save Day to Log)</button>
+            <button type="button" id="newPeriodBtn">🆕 New Pay Period</button>
 
-        <hr>
-        <div class="section-label">Settings</div>
-        <button id="wakeLockBtn">Disable Keep Awake</button>
-        <span class="status" id="wakeLockStatus">Active</span>
-        <button id="darkModeToggle">Dark Mode</button>
-        <label>Font Size:
-            <input type="range" id="fontSizeSlider" min="16" max="72" value="16">
-            <span id="fontSizeVal">16</span>px
-        </label>
+            <hr>
+            <div class="section-label">Settings</div>
+            <button id="wakeLockBtn">Disable Keep Awake</button>
+            <span class="status" id="wakeLockStatus">Active</span>
+            <button id="darkModeToggle">Dark Mode</button>
+            <label>Font Size:
+                <input type="range" id="fontSizeSlider" min="16" max="72" value="16">
+                <span id="fontSizeVal">16</span>px
+            </label>
+        </details>
     </aside>
     <main class="log-area">
         <div class="block-list" id="blockList"></div>
@@ -227,6 +241,11 @@ function setFontSize(size){
 fontSizeSlider.addEventListener('input',e=>setFontSize(e.target.value));
 const savedSize = localStorage.getItem('clockFontSize');
 if(savedSize){ fontSizeSlider.value=savedSize; setFontSize(savedSize); }
+
+// === Collapsible Options Panel (remembers open/closed across refreshes) ===
+const optionsPanel = document.getElementById('optionsPanel');
+if (localStorage.getItem('tb_optionsOpen') === 'true') optionsPanel.open = true;
+optionsPanel.addEventListener('toggle', () => localStorage.setItem('tb_optionsOpen', optionsPanel.open));
 
 // === Time Block Core ===
 const startBtn = document.getElementById('startBtn');
